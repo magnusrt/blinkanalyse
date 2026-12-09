@@ -13,7 +13,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Blinkanalyse">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="app-version" content="96dc2088">
+<meta name="app-version" content="78a4d782">
 <style>
 :root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
 body{margin:0;font:14px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
@@ -1245,33 +1245,41 @@ function computeStats(holes, cal, aim) {
 
 /* ---------------- sample photo (synthetic, for the opening state) ---------------- */
 const SAMPLE_TRUTH = [[12, -30], [21, -38], [16, -41], [24, -29], [9, -34]];
-function drawDesign(ctx, ppm) {
+// The zeroing sheet as printed, per paper. A4: markers, REF and code are the A3 layout × 1/√2; grid, cross and holes stay in real mm.
+const SAMPLE_LAYOUT = {
+  A3: { W: 297, H: 420, MX: 125, MY: 185, MS: 24, REF: 10, GX: 110, GY: 160, bx1: 105, by1: 155, code: 0, title: 25, foot: 14, ts: 5.4, fs: 2.7 },
+  A4: { W: 210, H: 297, MX: 125 / Math.SQRT2, MY: 185 / Math.SQRT2, MS: 24 / Math.SQRT2, REF: 10 / Math.SQRT2, GX: 80, GY: 110, bx1: 76, by1: 106, code: 16, title: 24, foot: 8, ts: 4.6, fs: 2.4 }
+};
+function drawDesign(ctx, ppm, paper = "A3") {
+  const T = SAMPLE_LAYOUT[paper], K = T.MX / 125, NI = Math.round(T.GX / 10), NJ = Math.round(T.GY / 10);
   const X = x => (x + T.W / 2) * ppm, Yc = y => (T.H / 2 - y) * ppm;
   ctx.fillStyle = "#f7f7f3"; ctx.fillRect(0, 0, T.W * ppm, T.H * ppm);
-  for (let i = -11; i <= 11; i++) { const maj = i % 5 === 0; ctx.strokeStyle = maj ? "#949494" : "#bdbdbd"; ctx.lineWidth = (maj ? 0.28 : 0.16) * ppm; ctx.beginPath(); ctx.moveTo(X(i * 10), Yc(T.GY)); ctx.lineTo(X(i * 10), Yc(-T.GY)); ctx.stroke(); }
-  for (let j = -16; j <= 16; j++) { const maj = j % 5 === 0; ctx.strokeStyle = maj ? "#949494" : "#bdbdbd"; ctx.lineWidth = (maj ? 0.28 : 0.16) * ppm; ctx.beginPath(); ctx.moveTo(X(-T.GX), Yc(j * 10)); ctx.lineTo(X(T.GX), Yc(j * 10)); ctx.stroke(); }
+  for (let i = -NI; i <= NI; i++) { const maj = i % 5 === 0; ctx.strokeStyle = maj ? "#949494" : "#bdbdbd"; ctx.lineWidth = (maj ? 0.28 : 0.16) * ppm; ctx.beginPath(); ctx.moveTo(X(i * 10), Yc(T.GY)); ctx.lineTo(X(i * 10), Yc(-T.GY)); ctx.stroke(); }
+  for (let j = -NJ; j <= NJ; j++) { const maj = j % 5 === 0; ctx.strokeStyle = maj ? "#949494" : "#bdbdbd"; ctx.lineWidth = (maj ? 0.28 : 0.16) * ppm; ctx.beginPath(); ctx.moveTo(X(-T.GX), Yc(j * 10)); ctx.lineTo(X(T.GX), Yc(j * 10)); ctx.stroke(); }
   ctx.fillStyle = "#121212";
-  ctx.fillRect(X(40), Yc(2), 65 * ppm, 4 * ppm); ctx.fillRect(X(-105), Yc(2), 65 * ppm, 4 * ppm);
-  ctx.fillRect(X(-2), Yc(155), 4 * ppm, 115 * ppm); ctx.fillRect(X(-2), Yc(-40), 4 * ppm, 115 * ppm);
+  ctx.fillRect(X(40), Yc(2), (T.bx1 - 40) * ppm, 4 * ppm); ctx.fillRect(X(-T.bx1), Yc(2), (T.bx1 - 40) * ppm, 4 * ppm);
+  ctx.fillRect(X(-2), Yc(T.by1), 4 * ppm, (T.by1 - 40) * ppm); ctx.fillRect(X(-2), Yc(-40), 4 * ppm, (T.by1 - 40) * ppm);
   ctx.strokeStyle = "#f26b1c"; ctx.lineWidth = 3 * ppm; ctx.lineJoin = "miter";
   ctx.beginPath(); ctx.moveTo(X(32), Yc(0)); ctx.lineTo(X(0), Yc(32)); ctx.lineTo(X(-32), Yc(0)); ctx.lineTo(X(0), Yc(-32)); ctx.closePath(); ctx.stroke();
   ctx.strokeStyle = "#121212"; ctx.lineWidth = 0.3 * ppm;
   ctx.beginPath(); ctx.moveTo(X(-5), Yc(0)); ctx.lineTo(X(5), Yc(0)); ctx.moveTo(X(0), Yc(-5)); ctx.lineTo(X(0), Yc(5)); ctx.stroke();
   ctx.fillStyle = "#121212";
-  for (const [mx, my] of MARKERS_D) ctx.fillRect(X(mx - 12), Yc(my + 12), 24 * ppm, 24 * ppm);
-  ctx.fillStyle = "#f7f7f3"; ctx.fillRect(X(-T.MX - 5), Yc(T.MY + 5), 10 * ppm, 10 * ppm);
-  ctx.fillStyle = "#121212"; ctx.textAlign = "center";
-  ctx.font = `700 ${5.4 * ppm}px Helvetica, Arial, sans-serif`; ctx.fillText("NULLSTILLING  .308", X(0), Yc(T.GY + 25));
-  ctx.font = `700 ${2.7 * ppm}px Helvetica, Arial, sans-serif`; ctx.fillText("1 rute = 1 cm  ·  på 100 m: 1 cm = 1 cm/100m = 0,1 mrad = 1 klikk", X(0), Yc(-T.GY - 14));
+  for (const [sx, sy] of [[-1, 1], [1, 1], [1, -1], [-1, -1]]) ctx.fillRect(X(sx * T.MX - T.MS / 2), Yc(sy * T.MY + T.MS / 2), T.MS * ppm, T.MS * ppm);
+  ctx.fillStyle = "#f7f7f3"; ctx.fillRect(X(-T.MX - T.REF / 2), Yc(T.MY + T.REF / 2), T.REF * ppm, T.REF * ppm);
+  ctx.fillStyle = "#121212";                                              // sheet code (A4 flag), so the app reads the paper as on a real sheet
+  CODE_X.forEach((cx, b) => { if (T.code >> b & 1) ctx.fillRect(X((cx - 2.5) * K), Yc((-179 + 2.5) * K), 5 * K * ppm, 5 * K * ppm); });
+  ctx.textAlign = "center";
+  ctx.font = `700 ${T.ts * ppm}px Helvetica, Arial, sans-serif`; ctx.fillText("NULLSTILLING  .308", X(0), Yc(T.GY + T.title));
+  ctx.font = `700 ${T.fs * ppm}px Helvetica, Arial, sans-serif`; ctx.fillText("1 rute = 1 cm  ·  på 100 m: 1 cm = 1 cm/100m = 0,1 mrad = 1 klikk", X(0), Yc(-T.GY - T.foot));
   // holes: bullet wipe first, then backing colour seen through the hole
   ctx.fillStyle = "rgba(70,70,70,0.55)";
   for (const [x, y] of SAMPLE_TRUTH) { ctx.beginPath(); ctx.arc(X(x), Yc(y), 4.3 * ppm, 0, Math.PI * 2); ctx.fill(); }
   ctx.fillStyle = "#2c63c9";
   for (const [x, y] of SAMPLE_TRUTH) { ctx.beginPath(); ctx.arc(X(x), Yc(y), 3.5 * ppm, 0, Math.PI * 2); ctx.fill(); }
 }
-function makeSamplePhoto() {
-  const ppm = 4, dc = document.createElement("canvas"); dc.width = T.W * ppm; dc.height = T.H * ppm;
-  const dctx = dc.getContext("2d", { willReadFrequently: true }); drawDesign(dctx, ppm);
+function makeSamplePhoto(paper = "A3") {
+  const T = SAMPLE_LAYOUT[paper], ppm = paper === "A4" ? 5.6 : 4, dc = document.createElement("canvas"); dc.width = Math.round(T.W * ppm); dc.height = Math.round(T.H * ppm);
+  const dctx = dc.getContext("2d", { willReadFrequently: true }); drawDesign(dctx, ppm, paper);
   const dd = dctx.getImageData(0, 0, dc.width, dc.height).data, DW = dc.width, DH = dc.height;
   const PW = 1200, PH = 1600;
   const corners = [[150, 120], [1080, 170], [1120, 1500], [95, 1450]];
@@ -1992,13 +2000,16 @@ async function changeSheet(sheet) {
     enterMarkers(SHEETS[sheet].dfs ? "Fant ikke det sorte feltet. Dra de fire punktene ut på ytterringen ved de fire «1»-tallene." : "Fant ikke alle fire hjørnemerkene. Dra merkene på plass.");
     return;
   }
+  if (state.sample && paperChanged && SHEETS[sheet].paper !== "DFS") {   // the sample is a zeroing sheet: show it printed on the chosen paper
+    await processSource(makeSamplePhoto(SHEETS[sheet].paper), true, true); return;
+  }
   if (!state.rect || !state.markers) { updateReadout(); return; }
   if (paperChanged) { await analyse(); return; }
   setBusy("Leter etter hull…"); await frame();
   state.A = analyseRect(state.rect.img, SHEETS[sheet]);
   redetect(); if (state.view === "holes") enterHoles(); setBusy(null);
 }
-async function processSource(src, isSample) {
+async function processSource(src, isSample, keepSheet) {
   state.src = src; state.backingManual = null; state.pick = false; state.holes = []; state.selected = -1; markSample(isSample);
   if (isSample) dbgStop();
   setBusy("Finner hjørnemerkene…"); await frame();
@@ -2017,7 +2028,7 @@ async function processSource(src, isSample) {
   }
   if (!isSample && DBG.cur) DBG.cur.autoMarkers = m ? { pts: ptsOut(m.pts), sheet: m.sheet, refs: m.refs, ok: m.ok } : null;
   if (!m) { state.markers = null; if (SHEETS[state.sheet].dfs) { state.sheetAuto = true; setSheet("single"); } setBusy(null); enterMarkers("Fant ikke alle fire hjørnemerkene. Dra merkene på plass, eller ta et nytt bilde med hele arket i bildet."); return; }
-  state.markers = m.pts; state.refs = m.refs; state.sheetAuto = true; setSheet(m.sheet);
+  state.markers = m.pts; state.refs = m.refs; state.sheetAuto = !keepSheet; if (!keepSheet) setSheet(m.sheet);
   if (!m.ok) { setBusy(null); enterMarkers(m.refs === 0 ? "Fant ikke REF-merket. Kontroller at merket med hvitt hull er øverst til venstre." : "Kontroller at hjørnemerkene sitter riktig."); return; }
   await analyse();
 }
@@ -2414,7 +2425,7 @@ const canvasJpeg = cv => new Promise((res, rej) => cv.toBlob(b => b ? res(b) : r
 // Web app (GitHub Pages): sent to a Google Apps Script receiver that saves <id>.jpg + <id>.json in the owner's
 // Google Drive folder «Blinkanalyse testbilder/<YYYY-MM>». No setup on the phone. An IndexedDB outbox keeps
 // photos taken without network until they can be sent.
-const APP_VERSION = "2026-11-06a";
+const APP_VERSION = "2026-12-09a";
 const DBG = { backend: null, on: true, cur: null, count: 0, bytes: 0, maxBytes: 0, dead: false, queued: 0 };
 const r3 = v => Math.round(v * 1000) / 1000;
 const ptsOut = a => (a || []).map(p => [r3(p.x), r3(p.y)]);
