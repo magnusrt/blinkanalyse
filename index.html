@@ -432,7 +432,7 @@ details.cal-box summary { cursor: pointer; font-size: 0.86rem; font-weight: 500;
     </ol>
     <p class="ro-note" style="margin-top:10px">Ladningstest: bruk A3-arkene med 6 blinker (ark 1 har blink 1–6, ark 2 har 7–12), A3-arket med 10 blinker, eller A4-arkene med én blink hver. Appen kjenner igjen arket på at begge hjørnemerkene øverst har hvitt hull, og leser papirstørrelse og arknummer fra koden nederst til høyre. Fyll inn «Skudd/blink» hvis hull har smeltet sammen.</p>
     <p class="ro-note" style="margin-top:10px">DFS 100 m-pappskive: legg et blått eller grønt ark bak skiva og fotografer hele det sorte feltet rett forfra, med skivas overkant opp i bildet. Appen finner det sorte feltet og ringene selv, gir poeng per skudd (innertier merkes 10*) og regner korreksjonen som ellers. Stemmer det ikke, bruk «Juster hjørner» og dra de fire punktene ut på ytterringen der den krysser aksene, ved de fire «1»-tallene.</p>
-    <p class="ro-note" style="margin-top:10px">Annen skive med klistremerker: skriv ut klistremerkearket fra «Skriv ut blinker» på klistremerkepapir, klipp ut merkene og sett 1–4 av dem på skiva rundt området du skyter i, helst ett nær hvert hjørne. Legg et blått eller grønt ark bak og fotografer skiva med alle merkene synlige. Appen får målestokken fra merkene (flere merker retter også opp et skrått bilde) og finner midten av en rund, sort blink selv. Bommer den, trykk «Flytt siktepunkt» og trykk på midten.</p>
+    <p class="ro-note" style="margin-top:10px">Annen skive med klistremerker: bruk det ferdige klistremerket på 4 × 4 cm med QR-kode, eller skriv ut klistremerkearket fra «Skriv ut blinker» på klistremerkepapir og klipp ut merkene. Sett 1–4 av dem på skiva rundt området du skyter i, helst ett nær hvert hjørne. Legg et blått eller grønt ark bak og fotografer skiva med alle merkene synlige. Appen får målestokken fra merkene (flere merker retter også opp et skrått bilde) og finner midten av en rund, sort blink selv. Bommer den, trykk «Flytt siktepunkt» og trykk på midten.</p>
     <p class="ro-note" style="margin-top:10px">Annen skive: skriv ut transparenten på transparentfilm og legg den over skiva med krysset på siktepunktet. Du kan lese treffpunkt, klikk og gruppe rett av den, eller ta bilde. Appen leser da bare hull der et blått eller grønt ark bak skiva skinner gjennom, så skivas eget trykk ikke forveksles med hull. Hjørnemerkene må ligge over lyst papir, og unngå gjenskinn fra plasten.</p>
   </section>
 </div>
@@ -1032,9 +1032,12 @@ function sheetFromCode(code, refs) {
    stickers together, each at its own unknown place and turn, with a mild pull towards no perspective: one sticker
    gives scale and tilt, more stickers also give the perspective. The frame is then turned so the photo's up is up and
    centred on the aim point: the middle of the largest round dark shape near the stickers, or where the user taps.
+   The 40 mm vinyl sticker with the QR code is found the same way: a 36 mm black frame, 31 mm inside, the code in it.
    The frame is in sticker mm; «Utskriftskontroll» for this sheet holds the sticker sheet's two 100 mm lines. */
 const STK = { out: 25, mid: 13, dot: 5, pad: 2.5 };
 const STK_C = [[-1, 1], [1, 1], [1, -1], [-1, -1]];            // corner order: top left, then clockwise as seen
+const STK_QR = { out: 36, mid: 31 };   // the 40 mm sticker with the QR code inside a frame
+const stkCanon = o => (o === 36 ? [36, 31, 31] : [STK.out, STK.mid, STK.dot]).flatMap(s => STK_C.map(([a, b]) => [a * s / 2, b * s / 2]));
 const STK_CANON = [STK.out, STK.mid, STK.dot].flatMap(s => STK_C.map(([a, b]) => [a * s / 2, b * s / 2]));
 function grayAt(src) {                                         // bilinear grey on the full image
   const s = src.data.data, w = src.w, h = src.h, L = k => 0.299 * s[k] + 0.587 * s[k + 1] + 0.114 * s[k + 2];
@@ -1140,10 +1143,23 @@ function findStickers(src) {
     const hc = labelCC(inv, bw, bh, false), holes = hc.stats.filter(t => !t.border && t.area > s.area * 0.03);
     if (holes.length !== 1) continue;
     const ho = holes[0], filled = s.area + ho.area, fr = ho.area / filled;             // (13/25)² = 0.27
-    if (fr < 0.13 || fr > 0.45) continue;
+    const isQr = fr > 0.6 && fr < 0.86; if (!isQr && (fr < 0.13 || fr > 0.45)) continue;
     const ocx = (s.sx + ho.sx + ho.area * s.x0) / filled + 0.5, ocy = (s.sy + ho.sy + ho.area * s.y0) / filled + 0.5;
     const hcx = ho.sx / ho.area + s.x0 + 0.5, hcy = ho.sy / ho.area + s.y0 + 0.5;
     if (Math.hypot(hcx - ocx, hcy - ocy) > side * 0.08) continue;
+    if (isQr) {
+      let n = 0, qx = 0, qy = 0;
+      for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) if (hc.lab[y * bw + x] === ho.id && dark[(y + s.y0) * w + x + s.x0]) { n++; qx += x; qy += y; }
+      const df = n / ho.area; if (df < 0.1 || df > 0.6 || Math.hypot(qx / n + s.x0 + 0.5 - ocx, qy / n + s.y0 + 0.5 - ocy) > side * 0.1) continue;
+      const qo = quadOf(rowEnds(lab, w, s.id, s.x0, s.y0, s.x1, s.y1, 0, 0)), qh = quadOf(rowEnds(hc.lab, bw, ho.id, ho.x0, ho.y0, ho.x1, ho.y1, s.x0, s.y0));
+      if (!qo || !qh) continue;
+      const ao = quadArea(qo); if (filled / ao < 0.85 || filled / ao > 1.15) continue;
+      const sd = [0, 1, 2, 3].map(i => Math.hypot(qo[i].x - qo[(i + 1) % 4].x, qo[i].y - qo[(i + 1) % 4].y)); if (Math.min(...sd) < Math.max(...sd) * 0.4) continue;
+      const up = q => q.map(p => ({ x: p.x / k, y: p.y / k })), sf = side / k;
+      const ro = refineQuad(gray, up(qo), sf * 0.045); if (!ro) continue;
+      const rh = refineQuad(gray, alignQuad(up(qh), ro), sf * 0.045); if (!rh) continue;
+      const r2 = alignQuad(rh, ro); found.push({ q: [ro, r2, r2], side: sf, c: quadCentre(ro), out: STK_QR.out }); continue;
+    }
     const did = lab[Math.floor(hcy) * w + Math.floor(hcx)]; if (!did || did === s.id) continue;
     const dt = stats[did - 1], dr = dt.area / filled;                                  // (5/25)² = 0.04
     if (dr < 0.012 || dr > 0.1 || Math.hypot(dt.sx / dt.area + 0.5 - ocx, dt.sy / dt.area + 0.5 - ocy) > side * 0.08) continue;
@@ -1184,7 +1200,7 @@ function lmFit(p, resid, steps, iters = 60) {
 }
 // One homography for the target plane (mm → photo px) from all stickers; sticker 0 sits at the origin.
 function stkFit(S) {
-  const C = STK_CANON.map(([x, y]) => [x / 100, y / 100]);    // unknowns are scaled to units of 100 mm
+  const CC = S.map(s => stkCanon(s.out).map(([x, y]) => [x / 100, y / 100])); let C = CC[0];    // unknowns are scaled to units of 100 mm
   const obs = S.map(s => s.q.flat());
   // start: an affine map from the biggest sticker
   const A = [], bx = [], by = [];
@@ -1204,7 +1220,7 @@ function stkFit(S) {
   const resid = q => {
     const r = [];
     for (let i = 0; i < S.length; i++) {
-      const [tu, tv, th] = i ? q.slice(5 + 3 * i, 8 + 3 * i) : [0, 0, 0], cs = Math.cos(th), sn = Math.sin(th);
+      C = CC[i]; const [tu, tv, th] = i ? q.slice(5 + 3 * i, 8 + 3 * i) : [0, 0, 0], cs = Math.cos(th), sn = Math.sin(th);
       for (let j = 0; j < 12; j++) {
         const u = tu + cs * C[j][0] - sn * C[j][1], v = tv + sn * C[j][0] + cs * C[j][1], w = q[6] * u + q[7] * v + 1;
         r.push(WJ[j] * ((q[0] * u + q[1] * v + q[2]) / w - obs[i][j].x), WJ[j] * ((q[3] * u + q[4] * v + q[5]) / w - obs[i][j].y));
@@ -1233,22 +1249,26 @@ const STK_VIRT = [[-50, 50], [50, 50], [50, -50], [-50, -50]];   // four made-up
 // The aim point: the middle of the largest round dark shape near the stickers, in a straightened view of the area.
 function findBull(src, Hf, region, stickers) {
   const [X0, X1, Y0, Y1] = region, ppm = 2, w = Math.round((X1 - X0) * ppm), h = Math.round((Y1 - Y0) * ppm);
-  const s = src.data.data, sw = src.w, shh = src.h, g = new Float32Array(w * h);
+  const s = src.data.data, sw = src.w, shh = src.h, g = new Float32Array(w * h), off = new Uint8Array(w * h);
   for (let v = 0; v < h; v++) for (let u = 0; u < w; u++) {
     const [px, py] = applyH(Hf, X0 + (u + 0.5) / ppm, Y1 - (v + 0.5) / ppm), x = Math.floor(px), y = Math.floor(py);
-    if (x < 0 || y < 0 || x >= sw || y >= shh) { g[v * w + u] = 255; continue; }
+    if (x < 0 || y < 0 || x >= sw || y >= shh) { g[v * w + u] = 255; off[v * w + u] = 1; continue; }
     const k = (y * sw + x) * 4; g[v * w + u] = 0.299 * s[k] + 0.587 * s[k + 1] + 0.114 * s[k + 2];
   }
   const white = localWhite(g, w, h, Math.max(8, Math.round(30 * ppm)));
   let m = new Uint8Array(w * h);
   for (let i = 0; i < m.length; i++) m[i] = white[i] > 50 && g[i] < 0.5 * white[i] ? 1 : 0;
   for (const st of stickers) {                                 // the stickers are not the target
-    const c = Math.cos(st.th), sn = Math.sin(st.th), R = STK.out / 2 + 3;
+    const c = Math.cos(st.th), sn = Math.sin(st.th), R = st.out / 2 + 3;
     for (let v = 0; v < h; v++) for (let u = 0; u < w; u++) {
       const x = X0 + (u + 0.5) / ppm - st.x, y = Y1 - (v + 0.5) / ppm - st.y;
       if (Math.abs(c * x + sn * y) <= R && Math.abs(-sn * x + c * y) <= R) m[v * w + u] = 0;
     }
   }
+  // a dark wall around the target reaches the edge of the view or of the photo: drop it, or the fill below takes the whole target
+  const wall = new Uint8Array(w * h); for (let i = 0; i < m.length; i++) wall[i] = m[i] || off[i] ? 1 : 0;
+  const wl = labelCC(wall, w, h, false);
+  for (let i = 0; i < m.length; i++) { const id = wl.lab[i]; if (id && wl.stats[id - 1].border) m[i] = 0; }
   const inv = new Uint8Array(w * h); for (let i = 0; i < m.length; i++) inv[i] = m[i] ? 0 : 1;
   const bg = labelCC(inv, w, h, false);                        // fill what the dark encloses: ring lines, bullet holes
   for (let i = 0; i < m.length; i++) { const id = bg.lab[i]; if (id && !bg.stats[id - 1].border) m[i] = 1; }
@@ -1283,7 +1303,7 @@ function stkDetect(src) {
   const cx = fit.poses.reduce((s, p) => s + p.x, 0) / fit.poses.length, cy = fit.poses.reduce((s, p) => s + p.y, 0) / fit.poses.length;
   const Hi = inv3(fit.H), [px, py] = applyH(fit.H, cx, cy), [ux, uy] = applyH(Hi, px, py - 60);
   const phi = Math.atan2(ux - cx, uy - cy), c0 = { x: cx, y: cy };
-  const inFrame = o => fit.poses.map(p => { const q = stkToFrame(fit, o, phi, p.x, p.y); return { x: q.x, y: q.y, th: p.th + phi }; });
+  const inFrame = o => fit.poses.map((p, i) => { const q = stkToFrame(fit, o, phi, p.x, p.y); return { x: q.x, y: q.y, th: p.th + phi, out: S[i].out || STK.out }; });
   // look for the target's black around the stickers
   const st0 = inFrame(c0), ext = Math.min(350, Math.max(200, ...st0.map(p => Math.max(Math.abs(p.x), Math.abs(p.y)) + 70)));
   const bull = findBull(src, stkFrameH(fit, c0, phi), [-ext, ext, -ext, ext], st0);
@@ -1305,8 +1325,8 @@ function stkMask(x, y) {
   const sh = SHEETS.stk, r = sh.roi;
   if (x < r[0] || x > r[1] || y < r[2] || y > r[3]) return 4;
   const st = state.stk; if (!st) return 0;
-  const R = STK.out / 2 + STK.pad;
   for (const p of st.stickers) {
+    const R = p.out / 2 + STK.pad;
     const c = Math.cos(p.th), s = Math.sin(p.th), dx = x - p.x, dy = y - p.y;
     if (Math.abs(c * dx + s * dy) <= R && Math.abs(-s * dx + c * dy) <= R) return 4;
   }
@@ -1317,7 +1337,7 @@ async function stkSetAim(x, y) {
   const st = state.stk; if (!st) return;
   const c = Math.cos(st.phi), s = Math.sin(st.phi);
   st.o = { x: st.o.x + c * x + s * y, y: st.o.y - s * x + c * y };
-  st.stickers = st.stickers.map(p => ({ x: p.x - x, y: p.y - y, th: p.th }));
+  st.stickers = st.stickers.map(p => ({ x: p.x - x, y: p.y - y, th: p.th, out: p.out }));
   st.aimManual = true;
   for (const h of state.holes) { h.x -= x; h.y -= y; }
   state.markers = stkApply(st); setPage("STK");
@@ -1929,8 +1949,8 @@ const holeHooks = {
     const r = holeRadiusD() * PPM * v.s;
     const S = (x, y) => { const p = D2R(x, y); return v.toS(p.u, p.v); };
     if (sheet.stk && state.stk) {                                      // the stickers found, the target's black, and the aim point
-      const GUIDE = "#22D3EE", h = STK.out / 2;
-      for (const st of state.stk.stickers) {
+      const GUIDE = "#22D3EE", _ = 0;
+      for (const st of state.stk.stickers) { const h = st.out / 2;
         const c = Math.cos(st.th), s = Math.sin(st.th), q = STK_C.map(([a, b]) => S(st.x + c * a * h - s * b * h, st.y + s * a * h + c * b * h));
         for (const [w, col] of [[4 * L, "rgba(0,0,0,.5)"], [2 * L, GUIDE]]) { ctx.lineWidth = w; ctx.strokeStyle = col; ctx.beginPath(); q.forEach((pt, i) => i ? ctx.lineTo(pt.x, pt.y) : ctx.moveTo(pt.x, pt.y)); ctx.closePath(); ctx.stroke(); }
       }
@@ -2838,7 +2858,7 @@ const canvasJpeg = cv => new Promise((res, rej) => cv.toBlob(b => b ? res(b) : r
 // Web app (GitHub Pages): sent to a Google Apps Script receiver that saves <id>.jpg + <id>.json in the owner's
 // Google Drive folder «Blinkanalyse testbilder/<YYYY-MM>». No setup on the phone. An IndexedDB outbox keeps
 // photos taken without network until they can be sent.
-const APP_VERSION = "2027-01-01b";
+const APP_VERSION = "2027-01-01c";
 const DBG = { backend: null, on: true, cur: null, count: 0, bytes: 0, maxBytes: 0, dead: false, queued: 0 };
 const r3 = v => Math.round(v * 1000) / 1000;
 const ptsOut = a => (a || []).map(p => [r3(p.x), r3(p.y)]);
